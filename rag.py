@@ -37,7 +37,7 @@ class FAQAgent:
             self.openai_client = openai_client
         else:
             api_key = os.getenv("GROQ_API_KEY")
-            base_url = "https://api.groq.com/openai/v1"
+            base_url = os.getenv("GROQ_API_URL")
             self.openai_client = OpenAI(api_key=api_key, base_url=base_url)
             
         self.instructions = instructions or """
