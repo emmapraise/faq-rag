@@ -1,7 +1,15 @@
 import psycopg, os
 from tqdm.auto import tqdm
-from sentence_transformers import SentenceTransformer
+# from sentence_transformers import SentenceTransformer
 from psycopg.rows import dict_row
+from dotenv import load_dotenv
+from openai import OpenAI
+load_dotenv()  # Load environment variables from .env file
+
+CentralDb = os.getenv("CENTRAL_DB")
+FAQDb = os.getenv("FAQ_DB")
+print(f"CentralDb: {CentralDb}")
+print(f"FAQDb: {FAQDb}")
 
 
 def load_faqs():
@@ -19,17 +27,21 @@ def load_faqs():
             #     print(row)
     return faqs
 
-def convert_to_vectors(faqs):
-    model = SentenceTransformer("all-MiniLM-L6-v2")
-    texts = [faq["question"] + " " + faq["answer"] for faq in faqs]
-    batch_size = 50
-    vectors = []
 
-    for i in tqdm(range(0, len(texts), batch_size)):
-        batch_texts = texts[i : i + batch_size]
-        batch_vectors = model.encode(batch_texts)
-        vectors.extend(batch_vectors)
-    return vectors
+def convert_to_vectors(faqs):
+    client = OpenAI(api_key=os.getenv("ISW_API_KEY"), base_url=os.getenv("ISW_API_URL"))
+    # model = SentenceTransformer("all-MiniLM-L6-v2")
+    texts = [faq["question"] + " " + faq["answer"] for faq in faqs]
+    # batch_size = 50
+    # vectors = []
+
+    response = client.embeddings.create(
+    model="text-embedding-3-large",
+    input=texts,
+)
+
+    return [item.embedding for item in response.data]
+
 
 def store_vectors(faqs, vectors):
     # 1. Load your database connection string
@@ -54,7 +66,7 @@ def store_vectors(faqs, vectors):
                     id SERIAL PRIMARY KEY,
                     question TEXT,
                     answer TEXT,
-                    embedding vector(384)
+                    embedding vector(3072)  -- Adjust the dimension based on your embedding model
                 )
             """)
         print("Table 'faqs' created successfully!")
@@ -80,8 +92,12 @@ def store_vectors(faqs, vectors):
         # COMMIT command here for all tasks combined when exiting cleanly.
 
     print("All schemas initialized and FAQs inserted successfully!")
-    
+
+
 def main():
+    print("Starting the FAQ ingestion process...")
     faqs = load_faqs()
+    print("FAQs loaded successfully. Converting to vector embeddings...")
     vectors = convert_to_vectors(faqs)
+    print("Vector embeddings created. Storing in the database...")
     store_vectors(faqs, vectors)

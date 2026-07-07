@@ -24,22 +24,22 @@ class FAQAgent:
         :param verbose: If True, prints diagnostic steps during agent execution.
         """
         load_dotenv()
-        
+
         self.verbose = verbose
         self.db_url = db_url or os.getenv("FAQ_DB")
         if not self.db_url:
             raise ValueError("FAQ_DB connection string must be provided or set in the environment.")
-            
+
         self.conn = psycopg.connect(self.db_url)
         self.model = SentenceTransformer(embedding_model_name)
-        
+
         if openai_client:
             self.openai_client = openai_client
         else:
-            api_key = os.getenv("GROQ_API_KEY")
-            base_url = os.getenv("GROQ_API_URL")
+            api_key = os.getenv("ISW_API_KEY")
+            base_url = os.getenv("ISW_API_URL")
             self.openai_client = OpenAI(api_key=api_key, base_url=base_url)
-            
+
         self.instructions = instructions or """
 Your name is Zoey and you're a support assistant for EClinic, an Electronic Medical Record software.
 You're given a question from a user and your task is to answer it based strictly on the provided context.
@@ -79,7 +79,12 @@ CRITICAL RULES:
 
     def search_faq(self, query: str, num_results: int = 5) -> list:
         """Search the FAQ database for similar items."""
-        query_vector = self.model.encode(query)
+        response = self.openai_client.embeddings.create(
+            model="text-embedding-3-large",
+            input=query
+        )
+        print(f"Embedding response: {response.data}")  # Print first 5 dimensions for brevity
+        query_vector = response.data[0].embedding
         query_vector_str = self.vec_to_str(query_vector)
 
         with self.conn.cursor() as cur:
@@ -119,21 +124,21 @@ CRITICAL RULES:
             "output": result_json,
         }
 
-    def get_answer(self, question: str, model: str = "llama-3.1-8b-instant") -> str:
+    def get_answer(self, question: str, model: str = "deepseek-v4-flash") -> str:
         """Get an answer using a single-step RAG call for maximum speed and direct readability."""
         results = self.search_faq(question, num_results=5)
-        
+
         context = ""
         for i, row in enumerate(results, 1):
             context += f"FAQ #{i}:\nQuestion: {row['question']}\nAnswer: {row['answer']}\n\n"
-            
+
         system_instruction = f"""
 {self.instructions}
 
 Context:
 {context.strip()}
 """
-        
+
         response = self.openai_client.responses.create(
             model=model,
             input=[
@@ -141,13 +146,13 @@ Context:
                 {"role": "user", "content": question}
             ]
         )
-        
+
         for item in response.output:
             if item.type == "message":
                 return item.content[0].text
         return ""
 
-    def agent_loop(self, question: str, model: str = "llama-3.1-8b-instant") -> str:
+    def agent_loop(self, question: str, model: str = "deepseek-v4-flash") -> str:
         """Run the main agent loop to answer a question."""
         messages = [
             {"role": "system", "content": self.instructions},
